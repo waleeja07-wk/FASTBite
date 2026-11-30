@@ -1,17 +1,21 @@
 import { AssistantPanel } from '@/components/AssistantPanel';
+import { MenuBrowser } from '@/components/menu/MenuBrowser';
 
 export default function MenuPage() {
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <AssistantPanel />
-      <section className="rounded-2xl border border-line bg-card p-6">
-        <h1 className="font-heading text-2xl font-semibold text-ink">
-          Menu (Member A)
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header className="space-y-1">
+        <h1 className="font-heading text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+          What are you craving?
         </h1>
-        <p className="mt-2 text-sm text-muted">
-          Live cafe menu and cart builder will be implemented here.
+        <p className="text-sm text-muted sm:text-base">
+          Skip the line. Order from your phone.
         </p>
-      </section>
+      </header>
+
+      <AssistantPanel />
+
+      <MenuBrowser />
     </div>
   );
 }
