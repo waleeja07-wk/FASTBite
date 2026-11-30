@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  --primary: #1D4ED8;
+  --primary-dark: #1E40AF;
+  --on-primary: #FFFFFF;
+  --ink: #0F172A;
+  --bg: #F3F7FF;
+  --card: #FFFFFF;
+  --muted: #5B6B8A;
+  --soft: #DBEAFE;
+  --line: #D9E2F3;
+  --nav: #0F172A;
+  --logo-accent: #60A5FA;
+
+  --status-ok-bg: #DCFCE7;
+  --status-ok-text: #166534;
+  --status-wait-bg: #FEF3C7;
+  --status-wait-text: #92400E;
+  --status-out-bg: #FEE2E2;
+  --status-out-text: #991B1B;
+  --status-neutral-bg: #F1F5F9;
+  --status-neutral-text: #475569;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-primaryDark: var(--primary-dark);
+  --color-onPrimary: var(--on-primary);
+  --color-ink: var(--ink);
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-nav: var(--nav);
+  --color-logoAccent: var(--logo-accent);
+
+  --color-status-ok-bg: var(--status-ok-bg);
+  --color-status-ok-text: var(--status-ok-text);
+  --color-status-wait-bg: var(--status-wait-bg);
+  --color-status-wait-text: var(--status-wait-text);
+  --color-status-out-bg: var(--status-out-bg);
+  --color-status-out-text: var(--status-out-text);
+  --color-status-neutral-bg: var(--status-neutral-bg);
+  --color-status-neutral-text: var(--status-neutral-text);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+}
