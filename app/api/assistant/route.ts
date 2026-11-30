@@ -4,6 +4,7 @@ import { db } from '@/lib/firebase';
 import type { MenuItem, MenuStatus } from '@/lib/types';
 
 const MAX_MESSAGE_LENGTH = 300;
+const FIRESTORE_TIMEOUT_MS = 5000;
 const GEMINI_TIMEOUT_MS = 6000;
 const RETRY_DELAY_MS = 1000;
 const MAX_TOTAL_WAIT_MS = 15000;
@@ -64,32 +65,129 @@ function normalizeMenuStatus(value: unknown): MenuStatus {
   return 'made_to_order';
 }
 
-async function fetchLiveMenu(): Promise<MenuItem[]> {
-  const snapshot = await getDocs(collection(db, 'menu_items'));
-  const items: MenuItem[] = [];
+interface FirestoreRestValue {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+}
 
-  for (const docSnap of snapshot.docs) {
-    const data = docSnap.data();
-    const id = typeof data.id === 'string' && data.id.trim().length > 0 ? data.id.trim() : docSnap.id;
-    const name = typeof data.name === 'string' ? data.name.trim() : '';
-    const price = Number(data.price);
+interface FirestoreRestDoc {
+  name?: string;
+  fields?: Record<string, FirestoreRestValue>;
+}
 
-    if (!id || !name || !Number.isFinite(price) || price < 0) {
-      continue;
-    }
+function readRestField(field?: FirestoreRestValue): unknown {
+  if (!field) return undefined;
+  if (typeof field.stringValue === 'string') return field.stringValue;
+  if (typeof field.doubleValue === 'number') return field.doubleValue;
+  if (typeof field.integerValue === 'string') return Number(field.integerValue);
+  return undefined;
+}
 
-    items.push({
-      id,
-      name,
-      price,
-      category: typeof data.category === 'string' ? data.category : 'other',
-      image: typeof data.image === 'string' ? data.image : '',
-      emoji: typeof data.emoji === 'string' && data.emoji.trim().length > 0 ? data.emoji : '🍽️',
-      status: normalizeMenuStatus(data.status),
-      prepTimeMin: Number.isFinite(Number(data.prepTimeMin)) ? Math.max(0, Number(data.prepTimeMin)) : 10,
-    });
+function toMenuItem(docId: string, data: Record<string, unknown>): MenuItem | null {
+  const id = typeof data.id === 'string' && data.id.trim().length > 0 ? data.id.trim() : docId;
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  const price = Number(data.price);
+
+  if (!id || !name || !Number.isFinite(price) || price < 0) {
+    return null;
   }
 
+  return {
+    id,
+    name,
+    price,
+    category: typeof data.category === 'string' ? data.category : 'other',
+    image: typeof data.image === 'string' ? data.image : '',
+    emoji: typeof data.emoji === 'string' && data.emoji.trim().length > 0 ? data.emoji : '🍽️',
+    status: normalizeMenuStatus(data.status),
+    prepTimeMin: Number.isFinite(Number(data.prepTimeMin)) ? Math.max(0, Number(data.prepTimeMin)) : 10,
+  };
+}
+
+async function fetchLiveMenuViaRest(
+  projectId: string,
+  firebaseApiKey?: string
+): Promise<MenuItem[]> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FIRESTORE_TIMEOUT_MS);
+
+  try {
+    const items: MenuItem[] = [];
+    let pageToken: string | undefined;
+
+    do {
+      const url = new URL(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/menu_items`
+      );
+      url.searchParams.set('pageSize', '100');
+      if (firebaseApiKey) {
+        url.searchParams.set('key', firebaseApiKey);
+      }
+      if (pageToken) {
+        url.searchParams.set('pageToken', pageToken);
+      }
+
+      const res = await fetch(url.toString(), {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Firestore REST error status=${res.status}`);
+      }
+
+      const payload = (await res.json()) as {
+        documents?: FirestoreRestDoc[];
+        nextPageToken?: string;
+      };
+
+      for (const docItem of payload.documents ?? []) {
+        const docId = docItem.name?.split('/').pop() ?? '';
+        const fields = docItem.fields ?? {};
+        const plain: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(fields)) {
+          plain[k] = readRestField(v);
+        }
+        const normalized = toMenuItem(docId, plain);
+        if (normalized) {
+          items.push(normalized);
+        }
+      }
+
+      pageToken = payload.nextPageToken;
+    } while (pageToken);
+
+    return items;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function fetchLiveMenu(): Promise<MenuItem[]> {
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+  const firebaseApiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
+
+  if (!projectId) {
+    console.error('[assistant] missing_firebase_project_id configError=true');
+    throw new Error('Missing NEXT_PUBLIC_FIREBASE_PROJECT_ID');
+  }
+
+  try {
+    return await fetchLiveMenuViaRest(projectId, firebaseApiKey);
+  } catch (restErr) {
+    console.warn(
+      `[assistant] firestore_rest_fallback reason=${restErr instanceof Error ? restErr.message : 'unknown'}`
+    );
+  }
+
+  const snapshot = await getDocs(collection(db, 'menu_items'));
+  const items: MenuItem[] = [];
+  for (const docSnap of snapshot.docs) {
+    const normalized = toMenuItem(docSnap.id, docSnap.data() as Record<string, unknown>);
+    if (normalized) {
+      items.push(normalized);
+    }
+  }
   return items;
 }
 
