@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, doc, onSnapshot, writeBatch } from 'firebase/firestore';
 import { AlertCircle, RotateCcw, UtensilsCrossed } from 'lucide-react';
 import { CartBar } from '@/components/cart/CartBar';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { useCart } from '@/context/CartContext';
 import { db } from '@/lib/firebase';
+import { seedMenuItems } from '@/lib/seedData';
 import { MenuItem, MenuStatus } from '@/lib/types';
 import { MenuCard } from './MenuCard';
 import { MenuSkeleton } from './MenuSkeleton';
@@ -69,11 +70,42 @@ export function MenuBrowser() {
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>('all');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const hasAttemptedAutoSeedRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
+    let isFirstSnapshot = true;
+
     const unsubscribe = onSnapshot(
       collection(db, 'menu_items'),
       (snapshot) => {
+        if (!active) return;
+
+        const wasFirstSnapshot = isFirstSnapshot;
+        isFirstSnapshot = false;
+
+        if (
+          wasFirstSnapshot &&
+          snapshot.empty &&
+          !hasAttemptedAutoSeedRef.current
+        ) {
+          hasAttemptedAutoSeedRef.current = true;
+          const batch = writeBatch(db);
+          for (const item of seedMenuItems) {
+            batch.set(doc(db, 'menu_items', item.id), item);
+          }
+          void batch.commit().catch((seedErr: unknown) => {
+            if (!active) return;
+            const message =
+              seedErr instanceof Error
+                ? seedErr.message
+                : 'Unable to initialize the cafe menu right now.';
+            setError(message);
+            setLoading(false);
+          });
+          return;
+        }
+
         const items = snapshot.docs
           .map((docSnap) =>
             normalizeMenuItem(docSnap.id, docSnap.data() as Record<string, unknown>)
@@ -85,12 +117,16 @@ export function MenuBrowser() {
         setLoading(false);
       },
       (err) => {
+        if (!active) return;
         setError(err.message || 'Unable to load the cafe menu right now.');
         setLoading(false);
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [retryKey]);
 
   const handleRetry = () => {
